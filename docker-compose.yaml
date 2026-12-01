@@ -1,48 +1,57 @@
 services:
-
   mysql:
     image: mysql:8.0
     container_name: alunos_mysql
-
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: alunos_db
       MYSQL_USER: alunos
       MYSQL_PASSWORD: alunos123
-
     ports:
       - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "alunos", "-palunos123"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   laravel:
     build:
       context: .
       dockerfile: docker/php/Dockerfile
-
     container_name: alunos_laravel
-
     volumes:
       - ./backend:/var/www
-
     ports:
       - "8000:8000"
-
+    environment:
+      - DB_CONNECTION=mysql
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=alunos_db
+      - DB_USERNAME=alunos
+      - DB_PASSWORD=alunos123
+      - COMPOSER_PROCESS_TIMEOUT=0
     depends_on:
-      - mysql
-        
+      mysql:
+        condition: service_healthy
+    command: sh -c "if [ ! -f .env ]; then cp .env.example .env; fi && if [ ! -f vendor/autoload.php ]; then composer install --no-interaction --prefer-dist; fi && php artisan key:generate --force || true && php artisan migrate --force || true && php artisan db:seed --force || true && php artisan serve --host=0.0.0.0 --port=8000"
+
   react:
     image: node:22
-
     container_name: alunos_react
-
     working_dir: /app
-
     volumes:
       - ./frontend:/app
-
     ports:
       - "5173:5173"
-
+    environment:
+      - VITE_API_URL=http://localhost:8000
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
-
     depends_on:
       - laravel
+
+volumes:
+  mysql_data:
